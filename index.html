@@ -797,12 +797,14 @@ if (typeof document !== 'undefined') (function(){
   const W  = f => c => c.win && f(c);
   const CW = f => c => c.win && c.clean && f(c);
   const isInt = (v,n) => v[0]===n && v[1]===1;
+  const isPrime = n => { if(!(n>=2) || n%1) return false; for(let i=2;i*i<=n;i++) if(n%i===0) return false; return true; };
   const STICKERS = [
     {id:'first',  g:'Getting started', e:'🎉', n:'First 24',       h:'Solve your first card',                        t:W(c=>true)},
     {id:'hat',    g:'Getting started', e:'🎩', n:'Hat Trick',      h:'3 in a row',                                   t:W(c=>c.streak>=3)},
     {id:'five',   g:'Getting started', e:'🖐️', n:'High Five',      h:'5 in a row',                                   t:W(c=>c.streak>=5)},
     {id:'ten',    g:'Getting started', e:'🔟', n:'Perfect Ten',    h:'10 in a row',                                  t:W(c=>c.streak>=10)},
     {id:'dozen',  g:'Getting started', e:'🥚', n:'Two Dozen',      h:'Solve 24 cards',                               t:W(c=>c.total>=24)},
+    {id:'half',   g:'Getting started', e:'🏅', n:'Half Century',   h:'Solve 50 cards',                               t:W(c=>c.total>=50)},
     {id:'century',g:'Getting started', e:'💯', n:'Century',        h:'Solve 100 cards',                              t:W(c=>c.total>=100)},
     {id:'frac',   g:'Math skills',     e:'🍕', n:'Fraction Hero',  h:'Use a fraction on the way to 24',              t:CW(c=>c.inter.some(v=>v[1]!==1))},
     {id:'below',  g:'Math skills',     e:'🧊', n:'Below Zero',     h:'Go below zero in Classic and still make 24',   t:CW(c=>c.mode==='classic' && c.inter.some(v=>v[0]<0))},
@@ -812,10 +814,17 @@ if (typeof document !== 'undefined') (function(){
     {id:'notimes',g:'Math skills',     e:'🚫', n:'No Times',       h:'Make 24 without ×',                            t:CW(c=>!c.ops.includes('*'))},
     {id:'big',    g:'Math skills',     e:'🐘', n:'Big Numbers',    h:'Solve an Extra Hard card',                     t:CW(c=>c.level==='xhard')},
     {id:'det',    g:'Math skills',     e:'🕵️', n:'Detective',      h:'Variables: pick the right ? on your first try', t:CW(c=>c.mode==='var' && c.xPicks===1)},
+    {id:'snow',   g:'Math skills',     e:'❄️', n:'Snow Way',        h:'Solve a card in Negatives mode',                 t:W(c=>c.mode==='neg')},
+    {id:'xmark',  g:'Math skills',     e:'❓', n:'X Marks the Spot', h:'Solve a Variables card',                        t:W(c=>c.mode==='var')},
+    {id:'zero',   g:'Math skills',     e:'0️⃣', n:'Circle Back',    h:'Go through exactly 0 on the way to 24',           t:CW(c=>c.inter.some(v=>v[0]===0))},
+    {id:'tenup',  g:'Math skills',     e:'🔢', n:'Power of Ten',    h:'Reach exactly 10 on the way to 24',               t:CW(c=>c.inter.some(v=>isInt(v,10)))},
+    {id:'prime',  g:'Math skills',     e:'🔍', n:'Prime Suspect',   h:'Solve a card whose four numbers are all prime',  t:CW(c=>c.key.split(',').map(Number).every(isPrime))},
     {id:'fast',   g:'Grit and speed',  e:'⚡', n:'Lightning',      h:'Solve in under 10 seconds',                    t:CW(c=>c.secs<10)},
     {id:'steady', g:'Grit and speed',  e:'🐢', n:'Slow and Steady',h:'Stick with one card for 3 minutes and solve it', t:CW(c=>c.secs>=180)},
     {id:'back',   g:'Grit and speed',  e:'💪', n:'Comeback',       h:'Get the wrong number, then fix it',            t:CW(c=>c.comeback)},
     {id:'nohelp', g:'Grit and speed',  e:'🙅', n:'No Help Needed', h:'10 cards in one sitting without hints',        t:W(c=>c.sessionClean>=10)},
+    {id:'fire',   g:'Grit and speed',  e:'🔥', n:'On Fire',         h:'20 in a row',                                   t:W(c=>c.streak>=20)},
+    {id:'zen',    g:'Grit and speed',  e:'🧘', n:'Zen Master',      h:'20 cards in one sitting without hints',         t:W(c=>c.sessionClean>=20)},
     {id:'another',g:'Explorer',        e:'🔀', n:'Another Way',    h:'Find a second way on the same card',           t:c=>c.found>=2},
     {id:'ways5',  g:'Explorer',        e:'🧭', n:'Way Finder',     h:'Find 5 ways on one card',                      t:c=>c.found>=5},
     {id:'allways',g:'Explorer',        e:'🏆', n:'Every Way',      h:'Find every way on a card with 3 or more',      t:c=>c.ways>=3 && c.found>=c.ways},
@@ -824,10 +833,23 @@ if (typeof document !== 'undefined') (function(){
     {id:'sky',    g:'Explorer',        e:'🌌', n:'Full World',     h:'Collect all 24 things for your world',         t:c=>c.sky},
     {id:'daily',  g:'Habits',          e:'📅', n:'Daily Player',   h:'Solve a daily card',                           t:W(c=>c.daily)},
     {id:'week',   g:'Habits',          e:'🎒', n:'School Week',    h:'Daily card five school days in a row',         t:W(c=>c.daily && c.dailyRun>=5)},
+    {id:'fortnight',g:'Habits',        e:'📆', n:'Fortnight',      h:'Daily card ten days in a row',                 t:W(c=>c.daily && c.dailyRun>=10)},
+    {id:'gold',   g:'Habits',          e:'💰', n:'Pot of Gold',    h:'Reach 1,000 lifetime points',                  t:W(c=>c.prog.points>=1000)},
     {id:'champ',  g:'Habits',          e:'🥇', n:'Champion',       h:'Win a competition card',                       t:W(c=>c.comp)},
+    {id:'cheavy', g:'Competition',     e:'💥', n:'Heavyweight',     h:'Win an Extra Hard competition card',            t:W(c=>c.comp&&c.level==='xhard')},
+    {id:'cquick', g:'Competition',     e:'💨', n:'Quick Draw',      h:'Win a competition card in under 60 seconds',    t:W(c=>c.comp&&c.secs<60)},
+    {id:'cbounce',g:'Competition',     e:'🤕', n:'Bounce Back',     h:'Hit a wrong number in a competition card, then win it', t:W(c=>c.comp&&c.comeback)},
+    {id:'cphoto', g:'Competition',     e:'📸', n:'Photo Finish',    h:'Win a competition card in exactly 2:00',        t:W(c=>c.comp&&c.secs===120)},
+    {id:'crown',  g:'Competition',     e:'👑', n:'Triple Crown',    h:'Win 3 competition cards',                       t:W(c=>c.prog.compWins>=3)},
+    {id:'cfeet',  g:'Competition',     e:'🦶', n:'On Your Feet',    h:'Win a competition card on a later attempt',     t:W(c=>c.comp&&c.attempts>=2)},
+    {id:'cgrand', g:'Competition',     e:'🌐', n:'Grand Slam',      h:'Win competition cards in all three modes',      t:W(c=>['classic','var','neg'].every(m=>c.prog.compModes[m]))},
+    {id:'cclimb', g:'Competition',     e:'🪜', n:'Comp Climber',    h:'Win competition cards at every difficulty',     t:W(c=>['easy','medium','hard','xhard'].every(l=>c.prog.compLevels[l]))},
     {id:'s12',    g:'Secret', sec:1,   e:'👯', n:'Double Dozen',   h:'Finish with 12 + 12',                          t:W(c=>c.last && c.last.op==='+' && isInt(c.last.a,12) && isInt(c.last.b,12))},
     {id:'s3388',  g:'Secret', sec:1,   e:'🧙', n:'The Famous One', h:'Solve 3, 3, 8, 8',                             t:W(c=>c.key==='3,3,8,8')},
-    {id:'s24',    g:'Secret', sec:1,   e:'⏱️', n:'Right on Time',  h:'Solve in exactly 0:24',                        t:W(c=>c.secs===24)}
+    {id:'s24',    g:'Secret', sec:1,   e:'⏱️', n:'Right on Time',  h:'Solve in exactly 0:24',                        t:W(c=>c.secs===24)},
+    {id:'sbull',  g:'Secret', sec:1,   e:'🎯', n:'Bullseye',       h:'Win on exactly 24 clean cards in a row',       t:W(c=>c.streak===24)},
+    {id:'s48',    g:'Secret', sec:1,   e:'⏰', n:'Double Time',    h:'Solve in exactly 0:48',                        t:W(c=>c.secs===48)},
+    {id:'sbox',   g:'Secret', sec:1,   e:'🎲', n:'Boxed In',       h:'Solve a card with four identical numbers',     t:W(c=>{const p=c.key.split(',').map(Number); return p.length===4 && p.every(n=>n===p[0]);})}
   ];
   const stickerCount = () => STICKERS.filter(k=>prog.stickers[k.id]).length;
   // Returns the stickers newly earned by this event (and saves them).
@@ -1031,6 +1053,7 @@ if (typeof document !== 'undefined') (function(){
     S={ classic:fixStats(pstore.get('stats',null)), var:fixStats(pstore.get('vstats',null)), neg:fixStats(pstore.get('nstats',null)) };
     const pr=pstore.get('prog',null)||{};
     prog={ stickers:pr.stickers||{}, daily:pr.daily||{}, modes:pr.modes||{}, levels:pr.levels||{},
+      compWins:pr.compWins|0, compModes:pr.compModes||{}, compLevels:pr.compLevels||{},
       // Cards solved before points existed are credited at a flat 15 each.
       points: pr.points!=null ? pr.points|0 : 15*(S.classic.solved+S.var.solved+S.neg.solved) };
     if(pr.points==null && prog.points) saveProg();
@@ -1407,6 +1430,7 @@ if (typeof document !== 'undefined') (function(){
     } else s.streak=0;
     saveStats();
     prog.modes[mode]=1; prog.levels[level]=1;
+    if(comp){ prog.compWins=(prog.compWins|0)+1; prog.compModes[mode]=1; prog.compLevels[level]=1; }
     let firstDaily=false;
     if(daily && !prog.daily[dailyDate]){ prog.daily[dailyDate]={t:secs, h:clean?0:1}; firstDaily=true; }
     const P=pointsFor(clean, s.streak);
@@ -1423,7 +1447,7 @@ if (typeof document !== 'undefined') (function(){
       last: mode!=='var' ? boards[0].log[boards[0].log.length-1] : null,
       key: mode!=='var' ? card.key : '',
       streak:s.streak, total:S.classic.solved+S.var.solved+S.neg.solved,
-      xPicks, comeback:wrongHit, sessionClean, sky,
+      xPicks, attempts, comeback:wrongHit, sessionClean, sky,
       found: card.found ? card.found.size : 0, ways: mode!=='var' ? card.sols.length : 0,
       dailyRun: daily ? dailyRun() : 0
     });
