@@ -168,10 +168,11 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:10px;p
 .snd{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:7px 9px;cursor:pointer;display:flex;align-items:center;color:var(--muted)}
 .chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:5px 12px 5px 8px;cursor:pointer;display:flex;align-items:center;gap:6px;font-weight:600;font-size:.9rem;max-width:62vw}
 .chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:2.5em}
-.chip .sk{display:none;flex:none}
-.chip .sk1{display:inline;border-left:1px solid var(--line);padding-left:7px}
-@media (min-width:430px){.chip .sk2,.chip .sk3{display:inline}}
-@media (min-width:600px){.chip .sk4,.chip .sk5{display:inline}}
+.chip .pts{flex:none;border-left:1px solid var(--line);padding-left:7px;font-variant-numeric:tabular-nums}
+.chip .sk{display:none;flex:none;border-left:1px solid var(--line);padding-left:7px}
+@media (min-width:430px){.chip .sk1{display:inline}}
+@media (min-width:600px){.chip .sk2,.chip .sk3{display:inline}}
+@media (min-width:760px){.chip .sk4,.chip .sk5{display:inline}}
 .challenge{display:none;background:var(--card-sel);border:1px solid var(--accent);border-radius:14px;padding:12px;text-align:center}
 .ch-title{font-weight:700;margin-bottom:10px}
 .ch-list{font-size:.9rem;margin:0 0 10px;font-variant-numeric:tabular-nums;white-space:pre-line}
@@ -228,6 +229,11 @@ select{background:var(--panel);border:1px solid var(--line);border-radius:10px;p
 :root.comp .comp-row{display:flex}
 .comp-start{display:flex}
 :root.comp .comp-start{display:none}
+.class-row{display:none;align-items:center;justify-content:space-between;gap:10px;background:var(--panel);border:2px solid var(--accent);border-radius:12px;padding:6px 6px 6px 12px}
+:root.classmode .class-row{display:flex}
+.class-tag{font-size:.75rem;font-weight:800;letter-spacing:1px;color:var(--accent);flex:none}
+.class-info{flex:1;font-size:.85rem;font-weight:600;font-variant-numeric:tabular-nums}
+.class-row .btn{padding:6px 12px;background:var(--accent);border-color:var(--accent);color:var(--accent-ink);font-weight:700;flex:none}
 .comp-start .btn{flex:1;background:var(--bad);border-color:var(--bad);color:#fff;font-weight:700;letter-spacing:.5px}
 .comp-tag{font-size:.75rem;font-weight:800;letter-spacing:1px;color:var(--bad)}
 .comp-row .btn{padding:6px 12px;background:var(--bad);border-color:var(--bad);color:#fff;font-weight:700}
@@ -256,6 +262,11 @@ footer{text-align:center;color:var(--muted);font-size:.78rem}
   </header>
   <canvas id="confetti" aria-hidden="true"></canvas>
 
+  <div class="class-row">
+    <span class="class-tag">🎓 CLASSROOM</span>
+    <span class="class-info" id="classInfo"></span>
+    <button class="btn" id="classExit">Exit</button>
+  </div>
   <div class="comp-start">
     <button class="btn" id="compBtn">🏁 Activate Competition Mode</button>
   </div>
@@ -583,9 +594,12 @@ if (typeof document !== 'undefined') (function(){
   let hintLevel, hintAt, varStage, attempts, replay, wrongHit, xPicks;
   const glow = new Set();
   let comp = false;                                  // competition mode: no help
+  // Classroom mode: an in-memory session for after-school play. Never persisted; a reload ends it.
+  let classOn=false, classStart=0, classPts=0, classStk=[], classTick=null;
+  let classAsk=store.get('classAsk',true)!==false;   // device setting: ask about classroom mode after signing in
   let daily = false, dailyDate = null, prevView = null; // daily card: Classic Medium, same for everyone
   let sceneCount = 0, sessionClean = 0, decos = [];  // living background, this session
-  const IDLE_MS = 10*60*1000;                        // untouched this long: ask who is playing
+  const IDLE_MS = 30*60*1000;                        // untouched this long: ask who is playing, reset class/competition
   let lastActive = Date.now();
 
   const pad = n => String(n).padStart(2,'0');
@@ -885,7 +899,9 @@ if (typeof document !== 'undefined') (function(){
     const w=$('who'); w.innerHTML='';
     w.appendChild(el('span',null,me?me.avatar:'👤'));
     w.appendChild(el('span','nm',me?me.name:'Guest'));
-    // Newest stickers next to the name: 1 on a phone, up to 5 on wider screens (CSS decides how many show).
+    // Lifetime points ride along with the name so scores can be shared at a glance.
+    w.appendChild(el('span','pts',((prog&&prog.points)|0)+' pts'));
+    // Newest stickers next to the name: fewer on a phone, more on wider screens (CSS decides how many show).
     STICKERS.filter(k=>prog && prog.stickers[k.id]).sort((a,c)=>prog.stickers[c.id]-prog.stickers[a.id]).slice(0,5)
       .forEach((k,i)=>{ const s=el('span','sk sk'+(i+1),k.e); s.title=k.n; w.appendChild(s); });
   }
@@ -901,7 +917,7 @@ if (typeof document !== 'undefined') (function(){
           t.appendChild(el('span','av',p.avatar)); t.appendChild(el('span','nm',p.name));
           const pr=(me && me.id===p.id) ? prog : store.get('p'+p.id+'_prog',null);
           t.appendChild(el('small',null,((pr&&pr.points)|0)+' pts'+(p.seen?' · '+ago(p.seen):'')));
-          t.onclick=()=>{ if(manage) removePlayer(p,force); else { closeSheet(); startSession(p); markSeen(); } };
+          t.onclick=()=>{ if(manage) removePlayer(p,force); else { closeSheet(); startSession(p); markSeen(); askClass(p); } };
           g.appendChild(t);
         });
       } else b.appendChild(el('p',null,'Add your name to keep your stickers and best times on this device.'));
@@ -911,7 +927,7 @@ if (typeof document !== 'undefined') (function(){
         return;
       }
       addBtn(b,'+ Add player',()=>showAdd(force),'primary');
-      addBtn(b,'Just play (nothing saved)',()=>{ closeSheet(); startSession(null); });
+      addBtn(b,'Just play (nothing saved)',()=>{ closeSheet(); startSession(null); askClass(null); });
       if(players.length) addBtn(b,'Remove a player',()=>showWho(force,true));
       // Shared devices collect players who have moved on: offer to clear them, never automatically.
       const old=players.filter(p=>p.seen && Date.now()-p.seen>30*864e5 && !(me && me.id===p.id));
@@ -994,7 +1010,7 @@ if (typeof document !== 'undefined') (function(){
         if(!name) return;
         const p={id:Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), name, avatar:av, theme:'classic'};
         players.push(p); store.set('players',players);
-        askBringOver(p, ()=>{ closeSheet(); startSession(p); markSeen(); showThemes(true); });
+        askBringOver(p, ()=>{ closeSheet(); startSession(p); markSeen(); askClass(p, ()=>showThemes(true)); });
       },'primary');
       save.disabled=true;
       inp.oninput=()=>{ save.disabled=!inp.value.trim(); };
@@ -1035,18 +1051,22 @@ if (typeof document !== 'undefined') (function(){
         x.onclick=fn; L.appendChild(x);
       };
       const dr=prog.daily[today()];
+      if(classOn) item('🎓 Finish classroom mode', 'End the session', ()=>{ closeSheet(); endClass(); });
+      else item('🎓 Classroom mode', 'Timed session for after-school play', ()=>{ closeSheet(); startClass(); });
+      item('🎓 Ask about classroom mode', classAsk?'On after signing in':'Off', ()=>{ classAsk=!classAsk; store.set('classAsk',classAsk); sfx('win'); showMenu(); });
       if(!comp) item('📅 Daily card', dr?'Done in '+fmtTime(dr.t):'New today', showDaily);
       item('⭐ Sticker book', stickerCount()+' of '+STICKERS.length, showStickers);
       item('🎨 Theme', THEMES[theme].name, ()=>showThemes());
       item((soundOn?'🔊':'🔇')+' Sound', soundOn?'On':'Off', ()=>{ soundOn=!soundOn; pstore.set('sound',soundOn); sfx('win'); showMenu(); });
       item('🔗 Share this game','QR code',()=>{ closeSheet(); openShare(); });
-      if(!comp) item('👥 Switch player', me?me.name:'Guest', ()=>showWho(false));
+      if(!comp) item('👥 Switch player', me?me.name:'Guest', ()=>classOn?showClassSwitch(false):showWho(false));
       addBtn(b,'Close',closeSheet,'primary');
     });
   }
   $('menuBtn').onclick=showMenu;
   $('who').onclick=()=>{
     if(comp){ setMsg('Finish or exit the competition before switching players','info'); return; }
+    if(classOn){ showClassSwitch(false); return; }
     showWho(false);
   };
 
@@ -1389,7 +1409,9 @@ if (typeof document !== 'undefined') (function(){
     prog.modes[mode]=1; prog.levels[level]=1;
     let firstDaily=false;
     if(daily && !prog.daily[dailyDate]){ prog.daily[dailyDate]={t:secs, h:clean?0:1}; firstDaily=true; }
-    const P=pointsFor(clean, s.streak), gain=P.pts+(firstDaily?PTS_DAILY:0);
+    const P=pointsFor(clean, s.streak);
+    let gain=P.pts+(firstDaily?PTS_DAILY:0);
+    if(comp) gain*=2; // competition bans hints and undo, so it pays double
     prog.points+=gain; markSeen();
     if(mode!=='var'){ const it=boards[0].items[0]; card.found=new Map([[it.c, stripP(it.d)]]); }
     let sky=false;
@@ -1406,6 +1428,7 @@ if (typeof document !== 'undefined') (function(){
       dailyRun: daily ? dailyRun() : 0
     });
     saveProg();
+    if(classOn){ classPts+=gain; if(fresh.length) classStk=classStk.concat(fresh); renderClassBar(); }
     const t=fmtTime(secs), extra = mode==='var' ? ` ? = ${xVal}.` : '';
     let text, big=fresh.length>0 || sky;
     if(!clean) text = `${pickMsg('help',HELP_MSGS)}${extra} Solved in ${t} (with help)`;
@@ -1416,7 +1439,7 @@ if (typeof document !== 'undefined') (function(){
       if(sky) text += '. Your world is full!';
       big = big || milestone || newBest;
     }
-    text += `. +${gain} points` + (P.mult>1 ? ` (streak ×${P.mult.toFixed(1)})` : '') + (firstDaily ? ' with the daily bonus' : '');
+    text += `. +${gain} points` + (comp ? ' (competition ×2)' : '') + (P.mult>1 ? ` (streak ×${P.mult.toFixed(1)})` : '') + (firstDaily ? ' with the daily bonus' : '');
     setMsg(text,'good',true);
     sfx(big?'big':'win');
     if(big) effect();
@@ -1424,7 +1447,7 @@ if (typeof document !== 'undefined') (function(){
     if(fresh.length) showToast(fresh);
     // A full world empties so the next 24 can be collected.
     if(sky) setTimeout(()=>{ sceneCount=0; decos=[]; renderScene(); renderTrail(); },3500);
-    if(comp) showProof(secs);
+    if(comp) showProof(secs, gain);
     else {
       if(daily) showDailyPanel(firstDaily);
       if(mode!=='var' && card.sols.length>1) showWays();
@@ -1445,6 +1468,7 @@ if (typeof document !== 'undefined') (function(){
     const k=card.found.size, N=card.sols.length;
     prog.points+=PTS_WAY; saveProg(); renderStats();
     const fresh=award({win:false, found:k, ways:N, prog, sky:false});
+    if(classOn){ classPts+=PTS_WAY; if(fresh.length) classStk=classStk.concat(fresh); renderClassBar(); }
     setMsg((k>=N ? `You found every way! All ${N}.` : `New way found! That is ${k} of ${N}.`)+` +${PTS_WAY} points`,'good',true);
     const big = k>=N || fresh.length>0;
     sfx(big?'big':'win');
@@ -1455,7 +1479,7 @@ if (typeof document !== 'undefined') (function(){
   }
 
   const esc = t => String(t).replace(/[&<>]/g, ch=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[ch]));
-  function showProof(secs){
+  function showProof(secs, gain){
     const nums = mode==='var'
       ? `Left ${card.A.join(', ')} | Right ${card.B.join(', ')} | ? = ${xVal}`
       : card.nums.map(sgn).join(', ');
@@ -1463,7 +1487,7 @@ if (typeof document !== 'undefined') (function(){
     const now = new Date();
     const when = now.toLocaleDateString()+' '+now.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
     const rows = [['Player', me?me.name:'Guest'], ['Mode', MODE_LABEL[mode]], ['Level', LEVEL_LABEL[level]], ['Card', nums],
-      ['Time', fmtTime(secs)], ['Attempt', attempts===1 ? '1 (first try)' : String(attempts)], ['When', when]];
+      ['Time', fmtTime(secs)], ['Attempt', attempts===1 ? '1 (first try)' : String(attempts)], ['Points', '+'+(gain|0)], ['When', when]];
     const p=$('proof');
     p.innerHTML = `<h2>✓ Competition: solved without help</h2>
       <dl>${rows.map(r=>`<dt>${r[0]}</dt><dd>${esc(r[1])}</dd>`).join('')}</dl>
@@ -1512,6 +1536,91 @@ if (typeof document !== 'undefined') (function(){
   }
   $('compBtn').onclick=()=>{ compMode=mode; compLevel=level; showCompSetup(); };
   $('compExit').onclick=exitComp;
+
+  // ---- Classroom mode: an in-memory session overlay for after-school play ----
+  // Points and stickers keep saving to the active profile live (existing scoring path).
+  // The bar tracks session deltas so an adult can validate the class score at a glance.
+  function startClass(){
+    if(classOn) return;
+    classOn=true; classStart=Date.now(); classPts=0; classStk=[];
+    root.classList.add('classmode');
+    if(classTick) clearInterval(classTick);
+    classTick=setInterval(renderClassBar,1000);
+    renderClassBar();
+    setMsg('Classroom mode on. The bar at the top shows the class score for an adult to check.','info');
+  }
+  function endClass(){
+    if(!classOn) return;
+    classOn=false; root.classList.remove('classmode');
+    if(classTick){ clearInterval(classTick); classTick=null; }
+    setMsg('Classroom mode ended. Points and stickers stay saved.','info');
+  }
+  function renderClassBar(){
+    const t=fmtTime(Math.floor((Date.now()-classStart)/1000));
+    $('classInfo').textContent = t+' · +'+classPts+' pts'+(classStk.length?' · '+classStk.map(k=>k.e+' '+k.n).join(', '):'');
+  }
+  $('classExit').onclick=endClass;
+  // Handoff: another kid takes the same iPad. Names only, no persisted roster; the new kid's
+  // session timer and score start at zero while their profile (old or new) keeps its own totals.
+  function showClassSwitch(force){
+    openSheet(b=>{
+      b.appendChild(el('h2',null,'Who is playing now?'));
+      b.appendChild(el('p',null,'The new player gets a fresh classroom timer and score. Saved points and stickers stay with each player.'));
+      if(players.length){
+        const g=el('div','pgrid'); b.appendChild(g);
+        [...players].sort((a,c)=>(c.seen||0)-(a.seen||0)).forEach(p=>{
+          if(me && me.id===p.id) return;
+          const t=el('button','ptile');
+          t.appendChild(el('span','av',p.avatar)); t.appendChild(el('span','nm',p.name));
+          t.onclick=()=>{ closeSheet(); classActivate(p); };
+          g.appendChild(t);
+        });
+      }
+      addBtn(b,'+ New nickname',()=>showClassNew(force),'primary');
+      addBtn(b,'Stay as '+(me?me.name:'Guest'),closeSheet);
+    }, force);
+  }
+  function showClassNew(force){
+    openSheet(b=>{
+      b.appendChild(el('h2',null,'New nickname'));
+      const inp=el('input','field');
+      inp.type='text'; inp.maxLength=12; inp.placeholder='First name or nickname'; inp.autocomplete='off';
+      inp.setAttribute('autocapitalize','words'); inp.setAttribute('aria-label','Your name');
+      b.appendChild(inp);
+      const go=addBtn(b,"Let's play",()=>{
+        const name=inp.value.replace(/\s+/g,' ').trim().slice(0,12);
+        if(!name) return;
+        const p={id:Date.now().toString(36)+Math.floor(Math.random()*1296).toString(36), name,
+          avatar:AVATARS[Math.floor(Math.random()*AVATARS.length)], theme:'classic'};
+        players.push(p); store.set('players',players);
+        closeSheet(); classActivate(p);
+      },'primary');
+      go.disabled=true;
+      inp.oninput=()=>{ go.disabled=!inp.value.trim(); };
+      inp.onkeydown=e=>{ if(e.key==='Enter' && !go.disabled) go.click(); };
+      addBtn(b,'Back',()=>showClassSwitch(force));
+      setTimeout(()=>inp.focus(),60);
+    }, force);
+  }
+  function classActivate(p){
+    startSession(p);                 // loads the profile (or a fresh guest) and deals a new card
+    classStart=Date.now(); classPts=0; classStk=[];
+    root.classList.add('classmode'); // in case startSession ever clears it, keep the bar visible
+    renderClassBar();
+    setMsg('Classroom mode: '+(p?p.name:'Guest')+' is up. Fresh timer, fresh class score.','info',true);
+  }
+  // After signing in (startup ask, Welcome back, new player): offer classroom mode once,
+  // silenced per device by the toggle or the shortcut on this sheet.
+  function askClass(p, then){
+    if(classOn || !classAsk){ if(then) then(); return; }
+    openSheet(b=>{
+      b.appendChild(el('h2',null,'🎓 Start classroom mode?'));
+      b.appendChild(el('p',null,'For after-school play: a class timer and score card an adult can check. Points and stickers still save as usual.'));
+      addBtn(b,'Yes, start classroom mode',()=>{ closeSheet(); startClass(); if(then) then(); },'primary');
+      addBtn(b,'No thanks',()=>{ closeSheet(); if(then) then(); });
+      addBtn(b,"Don't ask on this device",()=>{ classAsk=false; store.set('classAsk',false); closeSheet(); if(then) then(); });
+    }, true);
+  }
 
   // Variables: choose the value for ?
   function chooseX(y){
@@ -1646,7 +1755,7 @@ if (typeof document !== 'undefined') (function(){
   // ---- Start: go straight in when this device has one player, otherwise ask who is playing ----
   // ---- Idle check ----
   // The game cannot know whether a device is shared or personal, so one rule covers both:
-  // after 10 minutes untouched it asks before carrying on as the same player.
+  // after 30 minutes untouched it asks before carrying on as the same player.
   function showContinue(){
     const since=lastActive;
     openSheet(b=>{
@@ -1655,13 +1764,20 @@ if (typeof document !== 'undefined') (function(){
       addBtn(b,'Continue as '+(me ? me.avatar+' '+me.name : 'Guest'),()=>{
         if(!done && !replay) startT += Date.now()-since; // time away does not count against the card
         lastActive=Date.now(); store.set('seen',lastActive); markSeen();
-        closeSheet(); tick();
+        closeSheet(); tick(); askClass(me);
       },'primary');
-      addBtn(b,"I'm someone else",()=>showWho(true));
+      addBtn(b,"I'm someone else",()=>classOn?showClassSwitch(true):showWho(true));
     }, true);
   }
   ['pointerdown','keydown'].forEach(ev=>document.addEventListener(ev,()=>{ if(!sheetLocked) lastActive=Date.now(); },true));
-  function idleCheck(){ if(!sheetLocked && Date.now()-lastActive>IDLE_MS) showContinue(); }
+  function idleCheck(){
+    if(sheetLocked || Date.now()-lastActive<=IDLE_MS) return;
+    // A shared device left idle: classroom and competition activities end quietly,
+    // so the next player starts clean instead of inheriting a stale session.
+    if(comp){ comp=false; root.classList.remove('comp'); newCard(); }
+    if(classOn) endClass();
+    showContinue();
+  }
   setInterval(idleCheck,15000);
   document.addEventListener('visibilitychange',()=>{
     if(document.visibilityState==='visible') idleCheck(); else store.set('seen',lastActive);
@@ -1669,7 +1785,7 @@ if (typeof document !== 'undefined') (function(){
   window.addEventListener('pagehide',()=>store.set('seen',lastActive));
 
   // ---- Start ----
-  // Opened again within 10 minutes (a reload): straight back in. Otherwise ask "Continue as NAME?".
+  // Opened again within 30 minutes (a reload): straight back in. Otherwise ask "Continue as NAME?".
   // No remembered player: ask who is playing.
   const cur=store.get('current',null), p0=players.find(p=>p.id===cur);
   const recent = Date.now()-store.get('seen',0) < IDLE_MS;
