@@ -591,7 +591,7 @@ if (typeof document !== 'undefined') (function(){
   const NAMES = ['Left','Right'];
 
   let card, boards, history, sel, selOp, xVal, startT, timer, done, won, clean;
-  let hintLevel, hintAt, varStage, attempts, replay, wrongHit, xPicks;
+  let hintLevel, hintAt, varStage, attempts, replay, wrongHit, xPicks, hintsUsed;
   const glow = new Set();
   let comp = false;                                  // competition mode: no help
   // Classroom mode: an in-memory session for after-school play. Never persisted; a reload ends it.
@@ -618,6 +618,7 @@ if (typeof document !== 'undefined') (function(){
     $('sStreak').textContent = s.streak;
     const b = s.best[level];
     $('sBest').textContent = b==null ? '-' : fmtTime(b);
+    renderWho(); // keep the header chip's points badge in sync with every points change
   }
   function tick(){ $('sTime').textContent = fmtTime(Math.max(0,Math.floor((Date.now()-startT)/1000))); }
   // act: optional {label, fn} shown as a small button inside the message
@@ -649,15 +650,18 @@ if (typeof document !== 'undefined') (function(){
 
   // ---- Points: harder cards are worth more, and a streak of clean solves multiplies them ----
   // Base by level, scaled by mode. Clean solve: +10% per card in the streak after the first, up to double.
-  // Solve with a hint: half the base, no streak bonus. Speed is never rewarded.
+  // Hints cost (per card, by hint clicks): 1 hint pays 25% of base, 2 pay nothing,
+  // 3 pay -10%, 4+ (the answer) pay -50%. Any hint zeroes the streak. Speed is never rewarded.
   const PTS = {easy:10, medium:20, hard:30, xhard:50};
   const MODE_X = {classic:1, neg:1.2, var:1.5};
   const PTS_WAY = 5, PTS_DAILY = 20; // each extra way found; first solve of the daily card
-  function pointsFor(isClean, streak){
+  function pointsFor(hints, streak){
     const base=Math.round(PTS[level]*MODE_X[mode]);
-    if(!isClean) return {pts:Math.round(base/2), mult:1};
-    const mult=1+Math.min(Math.max(streak-1,0),10)*.1;
-    return {pts:Math.round(base*mult), mult};
+    if(!hints){ const mult=1+Math.min(Math.max(streak-1,0),10)*.1; return {pts:Math.round(base*mult), mult}; }
+    if(hints===1) return {pts:Math.round(base*.25), mult:1};
+    if(hints===2) return {pts:0, mult:1};
+    if(hints===3) return {pts:-Math.round(base*.1), mult:1};
+    return {pts:-Math.round(base*.5), mult:1};
   }
 
   // ---- Sound (synthesized, no files) ----
@@ -1191,7 +1195,7 @@ if (typeof document !== 'undefined') (function(){
   }
   function startReplay(){
     replay=true; done=false; won=false;
-    resetBoards(); glow.clear(); hintLevel=0; hintAt=-1;
+    resetBoards(); glow.clear(); hintLevel=0; hintAt=-1; hintsUsed=0;
     $('hintBox').className='hint'; $('hintBox').textContent='';
     hideChallenge(); hidePanel('dpanel');
     setMsg(defaultMsg()); render();
@@ -1239,7 +1243,7 @@ if (typeof document !== 'undefined') (function(){
     resetBoards();
     startT = Date.now(); clearInterval(timer); timer=setInterval(tick,500); tick();
     done=false; won=false; clean=true; replay=false; wrongHit=false;
-    hintLevel=0; hintAt=-1; varStage=0; attempts=1; xPicks=0; glow.clear();
+    hintLevel=0; hintAt=-1; varStage=0; attempts=1; xPicks=0; hintsUsed=0; glow.clear();
     $('hintBox').className='hint'; $('hintBox').textContent='';
     setMsg(defaultMsg());
     render();
@@ -1433,15 +1437,18 @@ if (typeof document !== 'undefined') (function(){
     if(comp){ prog.compWins=(prog.compWins|0)+1; prog.compModes[mode]=1; prog.compLevels[level]=1; }
     let firstDaily=false;
     if(daily && !prog.daily[dailyDate]){ prog.daily[dailyDate]={t:secs, h:clean?0:1}; firstDaily=true; }
-    const P=pointsFor(clean, s.streak);
-    let gain=P.pts+(firstDaily?PTS_DAILY:0);
+    const P=pointsFor(hintsUsed, s.streak);
+    // The daily bonus is suppressed once hints have zeroed the card (2+ hints).
+    const dailyBonus=firstDaily && hintsUsed<2;
+    let gain=P.pts+(dailyBonus?PTS_DAILY:0);
     if(comp) gain*=2; // competition bans hints and undo, so it pays double
     prog.points+=gain; markSeen();
     if(mode!=='var'){ const it=boards[0].items[0]; card.found=new Map([[it.c, stripP(it.d)]]); }
     let sky=false;
     if(clean){ sessionClean++; sky=addDeco(); }
     const logs=[].concat(...boards.map(b=>b.log));
-    const fresh=award({
+    // 2+ hints (zero or negative points): no stickers come from this card.
+    const fresh = hintsUsed>=2 ? [] : award({
       win:true, mode, level, secs, clean, comp, daily, prog,
       ops:logs.map(l=>l.op), inter:logs.map(l=>l.v),
       last: mode!=='var' ? boards[0].log[boards[0].log.length-1] : null,
@@ -1463,7 +1470,8 @@ if (typeof document !== 'undefined') (function(){
       if(sky) text += '. Your world is full!';
       big = big || milestone || newBest;
     }
-    text += `. +${gain} points` + (comp ? ' (competition ×2)' : '') + (P.mult>1 ? ` (streak ×${P.mult.toFixed(1)})` : '') + (firstDaily ? ' with the daily bonus' : '');
+    const gtxt = gain>0 ? '+'+gain : gain<0 ? '−'+(-gain) : '0';
+    text += `. ${gtxt} points` + (hintsUsed ? ` (${hintsUsed} hints)` : '') + (comp ? ' (competition ×2)' : '') + (P.mult>1 ? ` (streak ×${P.mult.toFixed(1)})` : '') + (dailyBonus ? ' with the daily bonus' : '');
     setMsg(text,'good',true);
     sfx(big?'big':'win');
     if(big) effect();
@@ -1581,7 +1589,7 @@ if (typeof document !== 'undefined') (function(){
   }
   function renderClassBar(){
     const t=fmtTime(Math.floor((Date.now()-classStart)/1000));
-    $('classInfo').textContent = t+' · +'+classPts+' pts'+(classStk.length?' · '+classStk.map(k=>k.e+' '+k.n).join(', '):'');
+    $('classInfo').textContent = t+' · '+(classPts<0?'−':'+')+Math.abs(classPts)+' pts'+(classStk.length?' · '+classStk.map(k=>k.e+' '+k.n).join(', '):'');
   }
   $('classExit').onclick=endClass;
   // Handoff: another kid takes the same iPad. Names only, no persisted roster; the new kid's
@@ -1707,6 +1715,25 @@ if (typeof document !== 'undefined') (function(){
   function showHint(text){ const box=$('hintBox'); box.className='hint show'; box.textContent=text; }
   function doHint(){
     if(comp || done) return;
+    // Classroom speed bump: confirm before a 2nd hint (pays nothing) and before the
+    // 4th, which reveals the full answer (pays negative). Home play gets no nagging.
+    const next=hintsUsed+1;
+    if(classOn && (next===2 || next===4)){
+      openSheet(b=>{
+        b.appendChild(el('h2',null, next===4 ? 'See the full answer?' : 'Another hint?'));
+        b.appendChild(el('p',null, next===4
+          ? 'This hint shows the whole solution and takes half the card\'s points away.'
+          : 'A second hint on one card pays no points. Are you sure?'));
+        const row=el('div','ch-row'); b.appendChild(row);
+        addBtn(row,'Show me',()=>{ closeSheet(); hintStep(); },'primary');
+        addBtn(row,"I'll figure it out",closeSheet);
+      });
+      return;
+    }
+    hintStep();
+  }
+  function hintStep(){
+    hintsUsed++;
     if(!replay) clean=false;
     glow.clear();
     if(mode==='var' && xVal!==card.x){
